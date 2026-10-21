@@ -54,40 +54,35 @@ from sales.DataChunk.models import DataChunkProcess
 from langgraph.graph import StateGraph, START, END
 from langchain_community.tools import DuckDuckGoSearchRun
 from tavily import TavilyClient
-from openai import OpenAI
+from groq import Groq
 
 
-def normalize_azure_base_url(raw_endpoint: str | None) -> str | None:
-    if not raw_endpoint:
-        return raw_endpoint
-
-    cleaned = raw_endpoint.rstrip("/")
-
-    if cleaned.endswith("/openai/v1"):
-        return f"{cleaned}/"
-
-    if cleaned.endswith("/openai"):
-        return f"{cleaned}/v1/"
-
-    return f"{cleaned}/openai/v1/"
-
-
-def call_llm(prompt: str, temperature: float = 0.0) -> str:
-    endpoint = normalize_azure_base_url(os.getenv("AZURE_OPENAI_ENDPOINT"))
-    api_key = os.getenv("AZURE_OPENAI_API_KEY")
-    deployment = os.getenv("AZURE_OPENAI_DEPLOYMENT_NAME")
-
-    client = OpenAI(
-        api_key=api_key,
-        base_url=endpoint,
-    )
-
-    response = client.chat.completions.create(
-        model=deployment,
+def call_llm(prompt: str, temperature: float = 1.0) -> str:
+    api_key = os.getenv("GROQ_API_KEY")
+    client = Groq(api_key=api_key) if api_key else Groq()
+    completion = client.chat.completions.create(
+        model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
+        messages=[
+            {
+                "role": "user",
+                "content": prompt,
+            }
+        ],
         temperature=temperature,
-        messages=[{"role": "user", "content": prompt}],
+        max_completion_tokens=2048,
+        top_p=1,
+        reasoning_effort="medium",
+        stream=True,
+        stop=None,
     )
-    return response.choices[0].message.content
+
+    collected_content = []
+    for chunk in completion:
+        delta = chunk.choices[0].delta.content or ""
+        print(delta, end="", flush=True)
+        collected_content.append(delta)
+
+    return "".join(collected_content)
 
 
 from sales.agent.prompts import (
