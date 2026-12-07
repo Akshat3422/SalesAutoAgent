@@ -14,8 +14,10 @@ a.py
 update_nb.py
 
 research.ipynb
+venv
 research.ipynb
 hunter_check.py
 agent_execution.log
 
 __pycache__
+

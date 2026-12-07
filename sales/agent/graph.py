@@ -59,7 +59,7 @@ from groq import Groq
 
 def call_llm(prompt: str, temperature: float = 1.0) -> str:
     api_key = os.getenv("GROQ_API_KEY")
-    client = Groq(api_key=api_key) if api_key else Groq()
+    client = Groq(api_key=api_key)
     completion = client.chat.completions.create(
         model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
         messages=[

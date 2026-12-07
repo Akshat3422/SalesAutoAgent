@@ -18,4 +18,5 @@ beautifulsoup4
 requests
 sendgrid
 imap-tools
+tavily
 pydantic
