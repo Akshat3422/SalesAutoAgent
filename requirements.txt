@@ -20,3 +20,5 @@ sendgrid
 imap-tools
 tavily
 pydantic
+crwal4ai
+ddgs
