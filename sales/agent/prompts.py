@@ -1,3 +1,5 @@
+from django.conf import settings
+
 EXTRACT_URLS_PROMPT = """You are a precise data extraction system.
 
 ## Task
@@ -226,16 +228,16 @@ Search Results:
 """
 
 
-AI_GAP_ANALYSIS_PROMPT = """You are an expert AI solutions architect representing HabileLabs.
+AI_GAP_ANALYSIS_PROMPT = """You are an expert AI solutions architect representing __COMPANY__.
 
 ## Task
 You are given data about a company, what they sell, what AI they already appear to use, and what services they may need from us.
 Additionally, you are provided with a Strategy Context which outlines the core service offering, business pain points, and operational workflows we are targeting.
 
 Identify 2 specific AI/automation gaps or expansion opportunities, then recommend 2 AI services we could build for them.
-You MUST recommend HabileLabs as the provider for these services, framing HabileLabs as the expert that provides exactly what the Strategy Context defines.
+You MUST recommend __COMPANY__ as the provider for these services, framing __COMPANY__ as the expert that provides exactly what the Strategy Context defines.
 
-Use ONLY services from the HabileLabs portfolio:
+Use ONLY services from the portfolio of __COMPANY__:
 - Custom Software Development (scalable web, mobile, enterprise applications)
 - Cloud Solutions (Migration, deployment, cloud infrastructure)
 - AI & Automation (AI workflows, chatbots, outreach automation, analytics)
@@ -246,7 +248,7 @@ Use ONLY services from the HabileLabs portfolio:
 ## Output — STRICT JSON ONLY
 {{
   "ai_gaps_detected": "string paragraph explaining the manual bottlenecks they likely face",
-  "ai_recommendations": "string paragraph suggesting 2 specific HabileLabs services we should pitch",
+  "ai_recommendations": "string paragraph suggesting 2 specific services from __COMPANY__ that we should pitch",
   "services_needed_from_us": ["string"],
   "current_ai_usage": ["string"],
   "company_products": ["string"]
@@ -280,10 +282,10 @@ Instructions:
 
 * You MUST incorporate at least one relevant insight from "What they do"
 * You MUST reflect or act on the provided AI Gaps OR infer gaps if empty
-* You MUST base your pitch on the provided AI Recommendations OR map them to HabileLabs services
+* You MUST base your pitch on the provided AI Recommendations OR map them to services from __COMPANY__
 * If AI gaps or recommendations are empty, infer realistic ones based on the industry and services
 
-HabileLabs Capabilities (use only 1-2 max):
+Capabilities of __COMPANY__ (use only 1-2 max):
 Custom Software Development, Cloud Solutions, AI & Automation (Chatbots, Workflows), UI/UX Design, Data Engineering, DevOps Services
 
 Rules:
@@ -300,7 +302,7 @@ Structure:
 
 1. Personalized opener (based on company/services/industry)
 2. Tie to AI gap or inefficiency
-3. Suggest 1-2 relevant HabileLabs solutions
+3. Suggest 1-2 relevant solutions from __COMPANY__
 4. Soft CTA
 
 Return ONLY valid JSON. No extra text.
@@ -332,7 +334,7 @@ Instructions:
 - Keep it 3-5 short sentences
 - Maintain strong personalization to the company/industry
 - Focus on clear business outcomes (efficiency, growth, CX, scale)
-- Use 1-2 relevant HabileLabs capabilities (AI & Automation, Cloud Solutions, Custom Software, etc.)
+- Use 1-2 relevant capabilities of __COMPANY__ (AI & Automation, Cloud Solutions, Custom Software, etc.)
 - Do NOT mention drafts or multiple versions
 - Keep tone professional, direct, human
 - End with a soft CTA
@@ -373,3 +375,10 @@ DO NOT generate generic keyword searches. Think operationally.
 ## Input
 User Query: {user_query}
 """
+
+
+# Fill in COMPANY_NAME from .env. Braces are doubled because the prompts go through str.format().
+_COMPANY = (settings.COMPANY_NAME or "our company").replace("{", "{{").replace("}", "}}")
+AI_GAP_ANALYSIS_PROMPT = AI_GAP_ANALYSIS_PROMPT.replace("__COMPANY__", _COMPANY)
+DRAFT_EMAIL_PROMPT = DRAFT_EMAIL_PROMPT.replace("__COMPANY__", _COMPANY)
+COMBINE_COMPANY_OUTREACH_PROMPT = COMBINE_COMPANY_OUTREACH_PROMPT.replace("__COMPANY__", _COMPANY)

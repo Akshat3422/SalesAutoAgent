@@ -7,6 +7,8 @@ import logging
 import socket
 import requests
 from typing import Dict, Any, List, TypedDict, Optional, Tuple
+from django.conf import settings
+from django.utils.html import escape
 from bs4 import BeautifulSoup
 from urllib.parse import urlparse, urljoin, urlunparse
 
@@ -960,6 +962,21 @@ def _serialize_score_reasoning(score_data: Dict[str, Any]) -> str:
     )
 
 
+def _is_buyer_role(contact_role: str) -> bool:
+    """True if a job title is a target role, however it is worded."""
+    role = contact_role.lower()
+    role = re.sub(r"\bvice[\s-]+president\b", "vp", role)
+    role = re.sub(r"\b[se]vp\b", "vp", role)  # senior and executive VPs
+    role = re.sub(r"\bchief\s+executive(\s+officer)?\b", "ceo", role)
+    role = re.sub(r"\bco[\s-]?founder\b", "founder", role)
+    # "VP of Sales", "VP, Sales" and "VP - Sales" all become "vp sales"
+    words = [w for w in re.findall(r"[a-z]+", role) if w != "of"]
+    normalized = f" {' '.join(words)} "
+    return any(
+        f" {query.replace(' of ', ' ')} " in normalized for query in BUYER_ROLE_QUERIES
+    )
+
+
 def _normalize_contact_candidates(value: Any) -> List[Dict[str, Any]]:
     if not isinstance(value, list):
         return []
@@ -973,8 +990,7 @@ def _normalize_contact_candidates(value: Any) -> List[Dict[str, Any]]:
         contact_role = str(item.get("contact_role") or "").strip()
         if not contact_name or not contact_role:
             continue
-        lowered_role = contact_role.lower()
-        if not any(role in lowered_role for role in BUYER_ROLE_QUERIES):
+        if not _is_buyer_role(contact_role):
             continue
 
         linkedin_url = str(item.get("linkedin_url") or "").strip() or None
@@ -2439,6 +2455,10 @@ async def send_to_companies_node(state: AgentState) -> AgentState:
 
             subject = f"AI Adoption Analysis for {company.company_name}"
 
+            signature = "Sales Strategy Team"
+            if settings.COMPANY_NAME:
+                signature += f" @ {escape(settings.COMPANY_NAME)}"
+
             body = f"""<div style="font-family: 'Inter', sans-serif; color: #1f2937; line-height: 1.6; max-width: 600px; border: 1px solid #e5e7eb; border-radius: 16px; overflow: hidden; background: #ffffff; margin: 0 auto;">
   <div style="background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); padding: 30px; text-align: center;">
     <h1 style="color: #ffffff; margin: 0; font-size: 24px; font-weight: 800;">AI Adoption Audit</h1>
@@ -2467,7 +2487,7 @@ async def send_to_companies_node(state: AgentState) -> AgentState:
   </div>
 
   <div style="background: #f9fafb; padding: 20px; text-align: center; border-top: 1px solid #e5e7eb;">
-    <p style="font-size: 12px; color: #9ca3af; margin: 0;">Best regards,<br/><strong style="color: #4b5563;">Sales Strategy Team @ HabileLabs</strong></p>
+    <p style="font-size: 12px; color: #9ca3af; margin: 0;">Best regards,<br/><strong style="color: #4b5563;">{signature}</strong></p>
   </div>
 </div>"""
 

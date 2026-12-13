@@ -4,8 +4,9 @@ from typing import Dict, Any
 import requests
 from django.conf import settings
 
-TEST_MODE = True
-TEST_EMAIL = "akshtab99@gmail.com"
+# Configured in .env, see sales/sales/settings.py
+TEST_MODE = settings.EMAIL_TEST_MODE
+TEST_EMAIL = settings.EMAIL_TEST_RECIPIENT
 
 
 def send_email_payload(

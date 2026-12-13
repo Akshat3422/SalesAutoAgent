@@ -4,8 +4,8 @@ import threading
 import requests
 from collections import defaultdict
 from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_http_methods
+from django.conf import settings
+from rest_framework.decorators import api_view
 from django.utils import timezone
 from asgiref.sync import sync_to_async
 from .graph import execute_pipeline
@@ -30,8 +30,7 @@ _PIPELINE_STATUS = {
 _background_tasks = set()
 
 
-@csrf_exempt
-@require_http_methods(["POST", "OPTIONS"])
+@api_view(["POST"])
 def agent_trigger_view(request):
     if request.method == "OPTIONS":
         return JsonResponse({"status": "ok"})
@@ -157,11 +156,11 @@ def agent_trigger_view(request):
             status=202,
         )
 
-    # This line is only reached for non-POST, non-OPTIONS methods
-    # but @require_http_methods already blocks those — kept for safety
+    # @api_view already blocks other methods; kept for safety
     return JsonResponse({"error": "Only POST allowed"}, status=405)
 
 
+@api_view(["GET"])
 def pipeline_status_view(request):
     """
     Returns the general status of the running pipeline.
@@ -171,7 +170,7 @@ def pipeline_status_view(request):
     return JsonResponse({"error": "Only GET allowed"}, status=405)
 
 
-@csrf_exempt
+@api_view(["GET"])
 def approval_queue_view(request):
     """
     GET: List all drafted emails waiting for approval.
@@ -205,7 +204,7 @@ def approval_queue_view(request):
     return JsonResponse({"error": "Only GET allowed"}, status=405)
 
 
-@csrf_exempt
+@api_view(["GET"])
 def bulk_queue_view(request):
     """
     GET: List all BULK drafted emails grouped by campaign.
@@ -242,7 +241,7 @@ def bulk_queue_view(request):
     return JsonResponse({"error": "Only GET allowed"}, status=405)
 
 
-@csrf_exempt
+@api_view(["GET"])
 def grouped_company_outreach_view(request):
     """
     GET: Return approved outreach grouped by company for frontend coordination.
@@ -302,7 +301,7 @@ def grouped_company_outreach_view(request):
     return JsonResponse({"status": "success", "data": data})
 
 
-@csrf_exempt
+@api_view(["POST"])
 def approve_outreach_view(request, outreach_id):
     """
     POST: Approve an email and automatically send it via email_service.
@@ -344,7 +343,7 @@ def approve_outreach_view(request, outreach_id):
                 if TEST_MODE:
                     print(f"[TEST MODE] Redirecting email to {TEST_EMAIL}")
                     
-                email_service_url = "http://localhost:8001"
+                email_service_url = settings.EMAIL_MICROSERVICE_URL.rstrip("/")
                 response = requests.post(
                     f"{email_service_url}/api/send-email",
                     json={
@@ -386,7 +385,7 @@ def approve_outreach_view(request, outreach_id):
     return JsonResponse({"error": "Only POST allowed"}, status=405)
 
 
-@csrf_exempt
+@api_view(["PATCH", "POST"])
 def edit_outreach_view(request, outreach_id):
     """
     PATCH: Edit subject and body of a drafted outreach email.
@@ -414,7 +413,7 @@ def edit_outreach_view(request, outreach_id):
     return JsonResponse({"status": "success", "message": "Draft saved successfully"})
 
 
-@csrf_exempt
+@api_view(["POST"])
 def skip_outreach_view(request, outreach_id):
     """
     POST: Skip/Reject an email.
@@ -436,7 +435,7 @@ def skip_outreach_view(request, outreach_id):
     return JsonResponse({"error": "Only POST allowed"}, status=405)
 
 
-@csrf_exempt
+@api_view(["POST"])
 def send_approved_outreach_view(request):
     """
     POST: Sends all approved outreach records that are not sent yet.
@@ -483,7 +482,7 @@ def send_approved_outreach_view(request):
     )
 
 
-@csrf_exempt
+@api_view(["POST"])
 def send_grouped_company_outreach_view(request):
     """
     POST: Group approved outreach by company, combine into one email, and send to all company contacts.
@@ -496,7 +495,7 @@ def send_grouped_company_outreach_view(request):
     return JsonResponse(result, status=status_code)
 
 
-@csrf_exempt
+@api_view(["POST"])
 def bulk_approve_company_view(request, company_id):
     """
     Deprecated. Use send_bulk_outreach_view instead.
@@ -504,7 +503,7 @@ def bulk_approve_company_view(request, company_id):
     return JsonResponse({"error": "Deprecated. Use /api/agent/send-bulk/ instead."}, status=410)
 
 
-@csrf_exempt
+@api_view(["POST"])
 def send_bulk_outreach_view(request):
     """
     POST: Send all APPROVED emails across all companies (bulk sending).
@@ -518,7 +517,7 @@ def send_bulk_outreach_view(request):
     except json.JSONDecodeError:
         data = {}
 
-    email_service_url = data.get("email_service_url", "http://localhost:8001")
+    email_service_url = settings.EMAIL_MICROSERVICE_URL.rstrip("/")
 
     # Get drafted bulk emails for the campaign
     campaign_id = data.get("campaign_id")

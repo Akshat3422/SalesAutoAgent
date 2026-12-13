@@ -31,8 +31,10 @@ app.add_middleware(
 
 SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
 SMTP_PORT = int(os.getenv("SMTP_PORT", 465))
-SMTP_USER = os.getenv("SMTP_USER", os.getenv("GMAIL_ID"))
-SMTP_PASS = os.getenv("SMTP_PASS", os.getenv("PASSWORD"))
+SMTP_USER = os.getenv("SMTP_USER") or os.getenv("GMAIL") or os.getenv("GMAIL_ID")
+SMTP_PASS = (
+    os.getenv("SMTP_PASS") or os.getenv("EMAIL_HOST_PASSWORD") or os.getenv("PASSWORD")
+)
 FROM_EMAIL = os.getenv("FROM_EMAIL", SMTP_USER)
 
 if not SMTP_USER or not SMTP_PASS:
@@ -137,7 +139,7 @@ def send_email_via_smtp(to_email: str, subject: str, body: str):
     msg.attach(part)
 
     # Attach PDF
-    pdf_path = os.path.join(os.path.dirname(__file__), "HabileLabs_Services.pdf")
+    pdf_path = os.path.join(os.path.dirname(__file__), "Company_Services.pdf")
     if os.path.exists(pdf_path):
         try:
             with open(pdf_path, "rb") as f:
@@ -145,7 +147,7 @@ def send_email_via_smtp(to_email: str, subject: str, body: str):
                 pdf_attachment.add_header(
                     "Content-Disposition",
                     "attachment",
-                    filename="HabileLabs_Services.pdf",
+                    filename="Company_Services.pdf",
                 )
                 msg.attach(pdf_attachment)
         except Exception as e:

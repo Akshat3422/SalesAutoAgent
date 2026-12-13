@@ -26,7 +26,7 @@ The core reasoning engine and database authority.
   - *Discover Buyer Contacts Node*: Sources decision-makers.
   - *Scrape Node*: Extracts full text from target websites for contextual understanding.
   - *Hunter Enrich Node*: Validates email addresses using the Hunter API.
-  - *AI Gap Analysis Node*: Analyzes scraped website data to find business gaps and map them directly to predefined "HabileLabs Services".
+  - *AI Gap Analysis Node*: Analyzes scraped website data to find business gaps and map them directly to predefined "Company Services".
   - *Outreach Node*: Generates hyper-personalized HTML email drafts per contact.
   - *Send to Companies Node*: Generates summarized company-level HTML emails for bulk campaigns.
 
@@ -36,7 +36,7 @@ A fast, isolated microservice responsible solely for email packaging and deliver
 - **Responsibilities:** 
   - Exposes an asynchronous `POST /api/send-email` endpoint.
   - Dynamically packages outgoing AI emails as rich `text/html`.
-  - Automatically appends essential media (e.g., `HabileLabs_Services.pdf`) to all dispatches.
+  - Automatically appends essential media (e.g., `Company_Services.pdf`) to all dispatches.
   - Uses standard SMTP (SendGrid) for secure B2B delivery.
 
 ---
@@ -102,7 +102,7 @@ python manage.py runserver
 
 In a new terminal window (with the virtual environment activated):
 ```bash
-# Ensure the root directory has the HabileLabs_Services.pdf attached
+# Ensure the root directory has the Company_Services.pdf attached
 uvicorn email_service:app --host 0.0.0.0 --port 8001
 ```
 

@@ -470,7 +470,7 @@ export default function OutreachTab() {
                             <h4 className="text-xs font-bold text-accent-900 uppercase tracking-tighter mb-1">Personalization Context</h4>
                             <p className="text-xs text-accent-800 leading-relaxed font-medium">
                               This draft is based on AI signals detected for {selectedApproval.company_name}.
-                              It highlights specific operational gaps and matches them with HabileLabs solutions.
+                              It highlights specific operational gaps and matches them with our solutions.
                             </p>
                           </div>
                         </div>

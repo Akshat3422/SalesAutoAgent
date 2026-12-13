@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 from pathlib import Path
 import os
 from dotenv import load_dotenv
+from django.core.exceptions import ImproperlyConfigured
 
 
 def _split_env_list(name: str, default: str = "") -> list[str]:
@@ -31,11 +32,17 @@ load_dotenv(PROJECT_ROOT / ".env")
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = "django-insecure-p(xr0r%8l%n96(vhtnpdsqo(ptzjek_mw9yla=oh7*!fi-p&kr"
+# Off unless explicitly enabled. Set DJANGO_DEBUG=true in .env for local development.
+DEBUG = os.environ.get("DJANGO_DEBUG", "false").lower() == "true"
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured("Set DJANGO_SECRET_KEY, or DJANGO_DEBUG=true for local development.")
+    SECRET_KEY = "local-development-only-key"
+
+# The reverse proxy terminates HTTPS and passes the original scheme on.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 ALLOWED_HOSTS = _split_env_list("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost")
 if DEBUG and "*" not in ALLOWED_HOSTS:
@@ -147,6 +154,7 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR.parent / "staticfiles"
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
@@ -154,12 +162,12 @@ REST_FRAMEWORK = {
         "rest_framework.authentication.SessionAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
-        "rest_framework.permissions.AllowAny",
+        "rest_framework.permissions.IsAuthenticated",
     ],
 }
 
 CORS_ALLOW_ALL_ORIGINS = (
-    os.environ.get("CORS_ALLOW_ALL_ORIGINS", "true").lower() == "true"
+    os.environ.get("CORS_ALLOW_ALL_ORIGINS", str(DEBUG)).lower() == "true"
 )
 CORS_ALLOW_CREDENTIALS = (
     os.environ.get("CORS_ALLOW_CREDENTIALS", "true").lower() == "true"
@@ -192,6 +200,14 @@ CORS_ALLOW_METHODS = [
     "POST",
     "PUT",
 ]
+
+# Test mode sends every email to EMAIL_TEST_RECIPIENT instead of the real contact.
+# It stays on unless EMAIL_TEST_MODE is exactly "false".
+EMAIL_TEST_MODE = os.environ.get("EMAIL_TEST_MODE", "true").strip().lower() != "false"
+EMAIL_TEST_RECIPIENT = os.environ.get("EMAIL_TEST_RECIPIENT") or "akshtab99@gmail.com"
+
+# Your company name, used in AI prompts and email signatures. Optional.
+COMPANY_NAME = os.environ.get("COMPANY_NAME", "").strip()
 
 EMAIL_MICROSERVICE_URL = os.environ.get(
     "EMAIL_MICROSERVICE_URL", "http://127.0.0.1:8001"

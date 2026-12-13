@@ -8,7 +8,7 @@ Given a simple high-level market query or industry keyword (e.g., *"EdTech India
 1. **Researches & Discovers** prospective target company domains and evaluates their domain health.
 2. **Identifies Key Decision-Makers** (CEOs, CTOs, VPs, Heads of Engineering/Product) and enriches/verifies their direct email addresses.
 3. **Deeply Crawls Company Websites** using automated crawlers to capture product features, architecture, and technology stack.
-4. **Performs AI Gap Analysis** comparing each company's digital footprint against predefined capabilities (e.g., HabileLabs service offerings) to uncover concrete business and technology gaps.
+4. **Performs AI Gap Analysis** comparing each company's digital footprint against predefined capabilities (e.g., Company service offerings) to uncover concrete business and technology gaps.
 5. **Drafts Personalized & Bulk Outbound Campaigns** complete with hyper-relevant value propositions and mapped solutions.
 6. **Provides a Modern Human-in-the-Loop Web Interface** for sales executives to review, edit, approve, or discard emails.
 7. **Dispatches Rich HTML Emails with Attachments** through an isolated, high-performance email microservice.
@@ -96,7 +96,7 @@ flowchart TD
    - Cleans HTML, extracts body text, meta tags, and feature summaries.
    - Stores raw data in `DataSource` and chunks in `DataChunkProcess`.
 6. **`ai_gap_analysis_node`**:
-   - Compares company crawled features with the capability catalog (e.g., HabileLabs Services PDF).
+   - Compares company crawled features with the capability catalog (e.g., Company Services PDF).
    - Identifies concrete operational bottlenecks, missing modern tech stacks, or scaling gaps.
    - Populates `Company.ai_gaps_detected` and `Company.ai_recommendations`.
 7. **`outreach_node`**:
@@ -107,7 +107,7 @@ flowchart TD
 9. **`create_approval_request_node` & Human Review**:
    - Feeds all drafted emails into the approval queue for manual review and modification via the React UI.
 10. **`send_personalized_email_node` & `send_bulk_generalized_email_node`**:
-    - Dispatches approved emails to the FastAPI service (`http://localhost:8001/api/send-email`), including automatic attachment of the services brochure (`HabileLabs_Services.pdf`).
+    - Dispatches approved emails to the FastAPI service (`http://localhost:8001/api/send-email`), including automatic attachment of the services brochure (`Company_Services.pdf`).
 
 ---
 
@@ -161,7 +161,7 @@ The React frontend (`/frontend`) provides an executive cockpit:
 
 A standalone FastAPI service operating on port `8001`:
 - **Endpoint**: `POST /api/send-email` and `POST /api/send-bulk-email`.
-- **Packaging**: Builds MIME multipart emails with `text/html` bodies and attached sales decks (`HabileLabs_Services.pdf`).
+- **Packaging**: Builds MIME multipart emails with `text/html` bodies and attached sales decks (`Company_Services.pdf`).
 - **Resilience**: Independent error handling, asynchronous dispatch, and decoupled failure isolation from the main Django application.
 
 ---

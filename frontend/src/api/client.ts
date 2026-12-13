@@ -1,7 +1,7 @@
 import { useAuthStore } from '../store/authStore';
 
-const API_BASE = 'http://localhost:8000/api';
-// const API_BASE = 'https://duplicate-gauze-explain.ngrok-free.dev/api';
+// Same-origin by default: Vite proxies /api in development, Caddy does in production.
+const API_BASE = import.meta.env.VITE_API_BASE ?? '/api';
 
 const getHeaders = (customHeaders: Record<string, string> = {}) => {
   const token = useAuthStore.getState().token;
