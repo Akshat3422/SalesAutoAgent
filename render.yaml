@@ -7,13 +7,8 @@ services:
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile
-    # One worker only: the pipeline status is held in that process's memory.
-    # Fewer threads than locally, to stay inside the free plan's 512 MB.
-    dockerCommand: >-
-      sh -c "python sales/manage.py migrate --noinput &&
-      python sales/manage.py collectstatic --noinput &&
-      exec gunicorn sales.sales.wsgi:application --bind 0.0.0.0:$PORT
-      --workers 1 --threads 4 --timeout 180"
+    # Migrates, collects static files and starts gunicorn; see the script
+    dockerCommand: sh render-start.sh
     envVars:
       - key: DJANGO_SECRET_KEY
         generateValue: true

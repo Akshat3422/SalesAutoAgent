@@ -1,1 +1,3 @@
 *.pdf binary
+# Shell scripts run on Linux and fail with Windows line endings
+*.sh text eol=lf
