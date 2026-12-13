@@ -1,0 +1,62 @@
+# Render Blueprint: free backend + free frontend. The database is on Neon (DATABASE_URL).
+# Local Docker keeps using docker-compose.yml; this file only affects Render.
+services:
+  # Django API and sales pipeline
+  - type: web
+    name: salesauto-backend
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    # One worker only: the pipeline status is held in that process's memory.
+    # Fewer threads than locally, to stay inside the free plan's 512 MB.
+    dockerCommand: >-
+      sh -c "python sales/manage.py migrate --noinput &&
+      python sales/manage.py collectstatic --noinput &&
+      exec gunicorn sales.sales.wsgi:application --bind 0.0.0.0:$PORT
+      --workers 1 --threads 4 --timeout 180"
+    envVars:
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_DEBUG
+        value: "false"
+      - key: DATABASE_URL # Neon connection string
+        sync: false
+      - key: EMAIL_PROVIDER # Render's free plan blocks SMTP
+        value: brevo
+      - key: BREVO_API_KEY
+        sync: false
+      - key: FROM_EMAIL # a sender address verified in Brevo
+        sync: false
+      - key: EMAIL_TEST_MODE
+        value: "true"
+      - key: EMAIL_TEST_RECIPIENT
+        sync: false
+      - key: COMPANY_NAME
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: HUNTER_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+
+  # React frontend, served as static files
+  - type: web
+    name: salesauto-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+    routes:
+      # Forward API calls to the backend. If Render gives the backend a different
+      # address than this, update it here (see the backend's page in the dashboard).
+      - type: rewrite
+        source: /api/*
+        destination: https://salesauto-backend.onrender.com/api/*
+      # Let the React app handle every other path
+      - type: rewrite
+        source: /*
+        destination: /index.html

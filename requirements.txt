@@ -3,6 +3,7 @@ djangorestframework==3.17.1
 django-cors-headers==4.9.0
 psycopg2-binary==2.9.11
 gunicorn==27.0.1
+whitenoise==6.11.0
 uvicorn==0.43.0
 fastapi[all]==0.135.3
 langchain==1.2.15

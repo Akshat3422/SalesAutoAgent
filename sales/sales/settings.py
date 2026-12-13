@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
 import os
 from dotenv import load_dotenv
 from django.core.exceptions import ImproperlyConfigured
@@ -48,6 +49,11 @@ ALLOWED_HOSTS = _split_env_list("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost")
 if DEBUG and "*" not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append("*")
 
+# Render sets this to the service's own address, e.g. salesauto-backend.onrender.com
+RENDER_EXTERNAL_HOSTNAME = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip()
+if RENDER_EXTERNAL_HOSTNAME:
+    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
+
 
 # Application definition
 
@@ -76,6 +82,8 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    # Serves /static/ (admin styles) where no separate web server does it, e.g. on Render
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -107,16 +115,38 @@ WSGI_APPLICATION = "sales.sales.wsgi.application"
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
-DATABASES = {
-    "default": {
+def _database_from_url(url: str) -> dict:
+    """Read a postgresql://user:pass@host:port/db?sslmode=require string (Neon's format)."""
+    parsed = urlparse(url)
+    return {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.environ.get("POSTGRES_DB_NAME", "your_database_name"),
-        "USER": os.environ.get("POSTGRES_USER", "your_postgres_user"),
-        "PASSWORD": os.environ.get("POSTGRES_PASSWORD", "your_postgres_password"),
-        "HOST": os.environ.get("POSTGRES_HOST", "localhost"),
-        "PORT": os.environ.get("POSTGRES_PORT", "5432"),
+        "NAME": unquote(parsed.path.lstrip("/")),
+        "USER": unquote(parsed.username or ""),
+        "PASSWORD": unquote(parsed.password or ""),
+        "HOST": parsed.hostname or "",
+        "PORT": str(parsed.port or 5432),
+        # Query options such as sslmode=require go straight to the driver
+        "OPTIONS": {key: values[-1] for key, values in parse_qs(parsed.query).items()},
+        "CONN_MAX_AGE": 60,
+        "CONN_HEALTH_CHECKS": True,
     }
-}
+
+
+# DATABASE_URL (hosted, e.g. Neon) takes priority over the POSTGRES_* settings (Docker).
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+if DATABASE_URL:
+    DATABASES = {"default": _database_from_url(DATABASE_URL)}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.environ.get("POSTGRES_DB_NAME", "your_database_name"),
+            "USER": os.environ.get("POSTGRES_USER", "your_postgres_user"),
+            "PASSWORD": os.environ.get("POSTGRES_PASSWORD", "your_postgres_password"),
+            "HOST": os.environ.get("POSTGRES_HOST", "localhost"),
+            "PORT": os.environ.get("POSTGRES_PORT", "5432"),
+        }
+    }
 
 
 # Password validation
@@ -180,6 +210,8 @@ CSRF_TRUSTED_ORIGINS = _split_env_list(
     "CSRF_TRUSTED_ORIGINS",
     "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173",
 )
+if RENDER_EXTERNAL_HOSTNAME:
+    CSRF_TRUSTED_ORIGINS.append(f"https://{RENDER_EXTERNAL_HOSTNAME}")
 CORS_ALLOWED_HEADERS = [
     "accept",
     "accept-encoding",
@@ -208,6 +240,13 @@ EMAIL_TEST_RECIPIENT = os.environ.get("EMAIL_TEST_RECIPIENT") or "akshtab99@gmai
 
 # Your company name, used in AI prompts and email signatures. Optional.
 COMPANY_NAME = os.environ.get("COMPANY_NAME", "").strip()
+
+# "microservice": the email container sends through Gmail SMTP (local Docker).
+# "brevo": Brevo's HTTPS API, for hosts that block SMTP, such as Render's free plan.
+EMAIL_PROVIDER = os.environ.get("EMAIL_PROVIDER", "microservice").strip().lower()
+BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "").strip()
+# Must be a sender address verified in Brevo
+FROM_EMAIL = os.environ.get("FROM_EMAIL", "").strip()
 
 EMAIL_MICROSERVICE_URL = os.environ.get(
     "EMAIL_MICROSERVICE_URL", "http://127.0.0.1:8001"

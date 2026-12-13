@@ -12,7 +12,7 @@ from .graph import execute_pipeline
 from sales.outreach.models import Outreach
 from sales.contacts.models import Contact
 from sales.campaigns.models import Campaign
-from .email_sender import send_approved_outreach
+from .email_sender import send_approved_outreach, send_email_payload
 from .company_mail_agent import send_grouped_company_outreach
 
 # Tracking generic pipeline status
@@ -335,28 +335,14 @@ def approve_outreach_view(request, outreach_id):
         subject = outreach.edited_subject or outreach.email_subject
         body = outreach.edited_body or outreach.email_body
 
-        # Send email via email_service microservice
+        # Send with the configured provider (test mode is applied there)
         def send_email_async():
             try:
-                from sales.agent.email_sender import TEST_MODE, TEST_EMAIL
-                to_email = TEST_EMAIL if TEST_MODE else outreach.contact.contact_email
-                if TEST_MODE:
-                    print(f"[TEST MODE] Redirecting email to {TEST_EMAIL}")
-                    
-                email_service_url = settings.EMAIL_MICROSERVICE_URL.rstrip("/")
-                response = requests.post(
-                    f"{email_service_url}/api/send-email",
-                    json={
-                        "to_email": to_email,
-                        "subject": subject,
-                        "body": body,
-                        "contact_name": outreach.contact.contact_name,
-                        "company_name": outreach.company.company_name,
-                    },
-                    timeout=10,
+                result = send_email_payload(
+                    outreach.contact.contact_email, subject, body
                 )
 
-                if response.status_code in [200, 202]:
+                if result.get("ok"):
                     outreach.status = "sent"
                     outreach.sent_at = timezone.now()
                     outreach.save(update_fields=["status", "sent_at", "updated_at"])
@@ -364,7 +350,7 @@ def approve_outreach_view(request, outreach_id):
                 else:
                     outreach.status = "approved"  # Stay approved, retry later
                     outreach.save(update_fields=["status", "updated_at"])
-                    print(f"⚠ Email service returned {response.status_code}")
+                    print(f"⚠ Email send failed: {result.get('error')}")
             except Exception as e:
                 outreach.status = "approved"  # Stay approved, retry later
                 outreach.save(update_fields=["status", "updated_at"])
@@ -517,8 +503,6 @@ def send_bulk_outreach_view(request):
     except json.JSONDecodeError:
         data = {}
 
-    email_service_url = settings.EMAIL_MICROSERVICE_URL.rstrip("/")
-
     # Get drafted bulk emails for the campaign
     campaign_id = data.get("campaign_id")
     if not campaign_id:
@@ -545,24 +529,13 @@ def send_bulk_outreach_view(request):
 
         for outreach in drafted_emails:
             try:
-                from sales.agent.email_sender import TEST_MODE, TEST_EMAIL
-                to_email = TEST_EMAIL if TEST_MODE else outreach.contact.contact_email
-                if TEST_MODE:
-                    print(f"[TEST MODE] Redirecting email to {TEST_EMAIL}")
-                    
-                response = requests.post(
-                    f"{email_service_url}/api/send-email",
-                    json={
-                        "to_email": to_email,
-                        "subject": outreach.edited_subject or outreach.email_subject,
-                        "body": outreach.edited_body or outreach.email_body,
-                        "contact_name": outreach.contact.contact_name,
-                        "company_name": outreach.company.company_name,
-                    },
-                    timeout=10,
+                result = send_email_payload(
+                    outreach.contact.contact_email,
+                    outreach.edited_subject or outreach.email_subject,
+                    outreach.edited_body or outreach.email_body,
                 )
 
-                if response.status_code in [200, 202]:
+                if result.get("ok"):
                     outreach.status = "sent"
                     outreach.sent_at = timezone.now()
                     outreach.save(update_fields=["status", "sent_at", "updated_at"])
@@ -580,7 +553,7 @@ def send_bulk_outreach_view(request):
                     errors.append(
                         {
                             "email": outreach.contact.contact_email,
-                            "error": f"HTTP {response.status_code}",
+                            "error": result.get("error", "unknown_error"),
                         }
                     )
             except Exception as e:
