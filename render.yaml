@@ -50,7 +50,7 @@ services:
       # address than this, update it here (see the backend's page in the dashboard).
       - type: rewrite
         source: /api/*
-        destination: https://salesauto-backend.onrender.com/api/*
+        destination: https://salesautoagent.onrender.com/api/*
       # Let the React app handle every other path
       - type: rewrite
         source: /*
