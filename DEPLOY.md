@@ -1,7 +1,10 @@
 # Deploying on one EC2 server
 
-Four containers: `web` (Caddy + React build), `backend` (Django), `email` (FastAPI), `db` (PostgreSQL).
-Only `web` is reachable from the internet.
+Five containers: `web` (Caddy + React build), `backend` (Django), `email` (FastAPI), `db` (PostgreSQL) and `adminer` (database viewer).
+Only `web` is reachable from the internet. The other ports in `docker-compose.yml` are bound to `127.0.0.1`, so they work only from the server itself.
+To use Adminer from your computer, open an SSH tunnel: `ssh -L 8080:127.0.0.1:8080 ubuntu@<server>`, then browse to http://localhost:8080.
+
+This guide is for EC2, where Gmail SMTP works. For the free Render setup, see the README.
 
 ## 1. Create the server
 - Ubuntu LTS, `t3.medium` (4 GB RAM), 30 GB disk.
@@ -22,7 +25,7 @@ Fill in at least:
 - `DJANGO_SECRET_KEY`: generate with `openssl rand -base64 48`
 - `POSTGRES_PASSWORD`: a long random value
 - `DJANGO_ALLOWED_HOSTS`: your domain or IP
-- the API keys and SMTP settings
+- the API keys, and `GMAIL` and `EMAIL_HOST_PASSWORD` (a Gmail app password)
 
 With a domain, also set `SITE_ADDRESS=app.example.com` and
 `CSRF_TRUSTED_ORIGINS=https://app.example.com`. HTTPS is then automatic.
@@ -32,7 +35,7 @@ Without a domain the site runs on plain HTTP, so passwords travel unencrypted: u
     docker compose up -d --build
     docker compose exec backend python sales/manage.py createsuperuser
 
-Open your domain or IP and log in.
+Open your domain or IP and log in. Other people can create their own accounts with **Sign up**; each account sees only its own campaigns.
 
 ## Everyday commands
     docker compose ps
@@ -51,4 +54,5 @@ Set `EMAIL_TEST_MODE=false` in `.env` only when you are ready to email real cont
 
 ## Limits of this setup
 The pipeline runs inside the backend process, so keep a single server and a single gunicorn worker.
-A restart or deploy stops any pipeline run in progress.
+Only one pipeline runs at a time; other users' runs wait in an in-memory queue.
+A restart or deploy stops any pipeline run in progress and clears the queue.

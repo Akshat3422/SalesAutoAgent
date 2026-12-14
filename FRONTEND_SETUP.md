@@ -1,239 +1,95 @@
-# 🚀 SalesAuto - Complete Setup & Run Guide
+# Frontend guide
 
-## Quick Start (All Services)
+The dashboard in [frontend/](frontend/) is a React 19 app written in TypeScript, built with Vite and styled with TailwindCSS 4. For running the whole project, see the [README](README.md).
 
-### 1️⃣ Install Frontend Dependencies
+## Run it for development
+
+You need Node.js 20 or newer, and the backend running on port 8000 (Docker or `runserver`).
+
 ```bash
 cd frontend
 npm install
-cd ..
+npm run dev          # http://localhost:3000
 ```
 
-### 2️⃣ Start All Services (Terminal 1)
-```bash
-# Make sure Django is running
-python manage.py runserver 8000
-```
+Other commands:
 
-### 3️⃣ Start Email Microservice (Terminal 2)
-```bash
-python email_service.py
-```
+| Command | What it does |
+|---|---|
+| `npm run build` | type-checks, then writes the production files to `dist/` |
+| `npm run preview` | serves `dist/` locally to check a build |
+| `npm run lint` | runs ESLint |
 
-### 4️⃣ Start Frontend (Terminal 3)
-```bash
-cd frontend
-npm start
-```
+## How it reaches the backend
 
----
+Every API call goes to `/api/...` on the frontend's own address ([client.ts](frontend/src/api/client.ts)). The app never contains the backend's address. Whatever serves the frontend forwards those calls:
 
-## Service URLs
+| Where | Forwarded by | To |
+|---|---|---|
+| `npm run dev` | Vite, `server.proxy` in [vite.config.ts](frontend/vite.config.ts) | `http://localhost:8000` |
+| Docker | Caddy, [Caddyfile](frontend/Caddyfile) | `backend:8000` |
+| Render | the static site's rewrite rule `/api/*` | your backend's `onrender.com` address |
 
-| Service | URL | Purpose |
-|---------|-----|---------|
-| **Frontend** | http://localhost:3000 | Main UI |
-| **Backend API** | http://localhost:8000 | Django REST APIs |
-| **Email Docs** | http://localhost:8001/docs | Email API Documentation |
-| **Email Service** | http://localhost:8001 | Email Microservice |
+So the browser only ever talks to one address, and no CORS setup is needed.
 
----
+To use a backend on another port during development, change `target` in [vite.config.ts](frontend/vite.config.ts) and restart `npm run dev`. Docker's backend uses port 8000, so a local `runserver` usually needs another port, such as 8002.
 
-## Frontend Features
+`VITE_API_BASE` can override the `/api` prefix at build time, but none of the setups above need it.
 
-### 🔍 Research Tab
-- Trigger AI-powered lead research
-- Real-time pipeline status
-- Activity logs
-
-### 📊 Dashboard Tab  
-- Metrics (leads, sites crawled, emails)
-- Company discoveries
-- Crawl status
-
-### ✉️ Approvals Tab
-- Review pending emails
-- Approve/skip decisions
-- Grouped by company
-
-### 📧 Email Tab
-- Test email sending
-- Direct microservice access
-- Response feedback
-
----
-
-## Architecture
+## Code layout
 
 ```
-┌─────────────────────┐
-│   Frontend (3000)   │  ← Main User Interface
-│  HTML/CSS/JS        │
-└──────────┬──────────┘
-           │
-    ┌──────┴──────┐
-    │             │
-┌───▼────────┐  ┌─▼──────────────┐
-│ Backend    │  │ Email Service  │
-│ (8000)     │  │ (8001)         │
-│ Django     │  │ FastAPI        │
-│            │  │                │
-│ • Research │  │ • Send Email   │
-│ • Scrape   │  │ • Bulk Send    │
-│ • Approve  │  │ • Health Check │
-└────────────┘  └────────────────┘
+frontend/src/
+├── main.tsx, App.tsx       entry point; shows LoginPage until signed in
+├── api/client.ts           every backend call, with its response type
+├── hooks/useApi.ts         React Query hooks: polling, triggers, mutations
+├── store/
+│   ├── authStore.ts        token and user, saved in localStorage
+│   └── campaignStore.ts    active campaign, workflow steps, logs
+├── components/
+│   ├── LoginPage.tsx       sign in and create account
+│   ├── Header.tsx          keyword search, Run Campaign, queue status, sign out
+│   ├── CampaignModal.tsx   choose or create a campaign before a run
+│   ├── WorkflowSidebar.tsx pipeline steps
+│   ├── MainPanel.tsx       tabs: Campaigns, Companies, Contacts, AI Gap Analysis, Outreach, Logs
+│   ├── *Tab.tsx            one file per tab
+│   └── MetricsPanel.tsx    dashboard numbers
+└── types/index.ts          shared types
 ```
 
----
+## Signing in
 
-## Configuration Files
+- **Sign in** and **create account** both call the backend (`/api/auth/login/`, `/api/auth/signup/`) and receive a token.
+- [authStore.ts](frontend/src/store/authStore.ts) keeps the token in `localStorage`, and every request sends it as `Authorization: Token <token>`.
+- Signing out clears the token, the React Query cache and the selected campaign, so the next person on the same browser sees none of the previous user's data.
 
-### `frontend/.env`
-```env
-FRONTEND_PORT=3000
-BACKEND_URL=http://localhost:8000
-EMAIL_SERVICE_URL=http://localhost:8001
-```
+## Pipeline status and the queue
 
-### `frontend/package.json`
-```json
-{
-  "dependencies": {
-    "express": "^4.18.2",
-    "cors": "^2.8.5",
-    "dotenv": "^16.0.3"
-  }
-}
-```
+[useApi.ts](frontend/src/hooks/useApi.ts) polls `GET /api/agent/status/` every 3 seconds.
 
----
+| Field | Meaning |
+|---|---|
+| `is_running` | **your** run is in progress |
+| `queued`, `queue_position` | your run is waiting, and its place in line |
+| `estimated_start_seconds` | about how long until your run starts |
+| `estimated_remaining_seconds` | about how long your running run has left |
+| `pipeline_busy`, `queue_length` | someone's run is in progress, and how many are waiting |
 
-## Frontend Structure
+The header shows these as **Pipeline Active · about 12 min left**, **#2 in queue · starts in about 35 min** with a **Leave queue** button, or **Ready**. The workflow sidebar's step-by-step progress is inferred from the campaign's numbers as they grow, because the backend doesn't report individual steps.
 
-```
-frontend/
-├── server.js                    # Express server
-├── package.json                 # Dependencies
-├── .env                         # Config
-├── public/
-│   ├── index.html              # Single Page App
-│   ├── css/
-│   │   └── style.css           # Light theme (1000+ lines)
-│   └── js/
-│       └── app.js              # API calls & logic (600+ lines)
-└── README.md                    # Frontend docs
-```
+## Production build
 
----
+`npm run build` writes plain HTML, JavaScript and CSS to `dist/`. Vite isn't running in production, so its proxy setting doesn't apply there.
 
-## API Integration
-
-### Backend Endpoints Used
-```javascript
-POST   /agent/trigger/          // Start pipeline
-GET    /agent/status/           // Pipeline status
-GET    /agent/approvals/        // Get approvals
-POST   /agent/approvals/{id}/approve/
-POST   /agent/approvals/{id}/skip/
-GET    /companies/              // Get companies
-GET    /dashboard/stats/        // Get metrics
-```
-
-### Email Service Endpoints
-```javascript
-POST   /api/send-email          // Send single email
-POST   /api/send-bulk           // Send multiple
-GET    /api/health              // Health check
-GET    /docs                    // Swagger docs
-```
-
----
-
-## Development Notes
-
-### JavaScript Features
-- ✅ Async/await for API calls
-- ✅ Real-time polling system
-- ✅ Dynamic tab navigation
-- ✅ Error handling & logging
-- ✅ Response formatting
-
-### CSS Features
-- ✅ CSS Variables for theming
-- ✅ Light color scheme
-- ✅ Fully responsive (mobile-first)
-- ✅ Smooth animations
-- ✅ Professional gradient effects
-
-### Frontend Highlights
-- Single HTML file for simple deployement
-- No build process needed
-- Pure JavaScript (no frameworks)
-- 100% Vanilla JS & CSS
-- CORS enabled
-
----
+- **Docker:** [frontend/Dockerfile](frontend/Dockerfile) builds the app and serves it with Caddy.
+- **Render:** a static site with root directory `frontend`, build command `npm ci && npm run build`, publish directory `dist`, and `NODE_VERSION=24`. Add the rewrites `/api/*` → backend, then `/*` → `/index.html`, in that order. The app has a single page, so the second rule only makes any other path load it too.
 
 ## Troubleshooting
 
-### Frontend won't start
-```bash
-# Check Node is installed
-node --version
-
-# Reinstall dependencies
-cd frontend
-rm package-lock.json node_modules -rf
-npm install
-npm start
-```
-
-### Cannot connect to backend
-```bash
-# Check Django is running
-python manage.py runserver 8000
-
-# Verify in frontend .env
-cat frontend/.env
-
-# Check browser console (F12)
-```
-
-### Email not sending
-```bash
-# Verify Email Service is running
-python email_service.py
-
-# Check credentials in .env
-GMAIL_ID=<your-email>
-PASSWORD=<your-password>
-
-# Test at http://localhost:8001/docs
-```
-
----
-
-## Performance Notes
-
-⚡ **Frontend is optimized for:**
-- Fast load time (~100ms)
-- Minimal dependencies
-- Efficient polling (every 5s, updates every 15s)
-- Smart caching on API responses
-
----
-
-## Next Steps
-
-1. ✅ Start all 3 services
-2. ✅ Open http://localhost:3000
-3. ✅ Trigger a research pipeline
-4. ✅ Watch real-time updates
-5. ✅ Approve emails
-6. ✅ Send test email
-
-**Enjoy! 🎉**
-
----
-
-For detailed frontend docs, see: [frontend/README.md](frontend/README.md)
+| Problem | Likely cause |
+|---|---|
+| Every API call fails in dev, and the terminal shows "http proxy error" | the backend isn't running on the port in `vite.config.ts` |
+| Calls reach the wrong backend | `vite.config.ts` still points at Docker's port 8000 |
+| 401 on every call | the saved token is invalid, for example after switching databases; sign out and in again |
+| Sign-in works locally but not on Render | the `/api/*` rewrite is missing, or comes after `/*` |
+| A change doesn't appear | restart `npm run dev` after editing `vite.config.ts`; rebuild for Docker or Render |
