@@ -2437,6 +2437,9 @@ async def send_to_companies_node(state: AgentState) -> AgentState:
             )
             .distinct()
         )
+        # Only this run's campaign, so one user's run never drafts emails for another's companies
+        if state.get("campaign_id"):
+            companies = companies.filter(campaign_id=state["campaign_id"])
 
         created = 0
 

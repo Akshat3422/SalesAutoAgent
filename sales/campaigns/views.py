@@ -1,4 +1,5 @@
 from rest_framework import viewsets, status
+from rest_framework.exceptions import ValidationError
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.db.models import Count, Q
@@ -10,6 +11,24 @@ from sales.outreach.models import Outreach
 class CampaignViewSet(viewsets.ModelViewSet):
     queryset = Campaign.objects.filter(is_deleted=False).order_by("-created_at")
     serializer_class = CampaignSerializer
+
+    def get_queryset(self):
+        # Each user sees only their own campaigns; others' return 404
+        return super().get_queryset().filter(user=self.request.user)
+
+    def perform_create(self, serializer):
+        name = serializer.validated_data.get("name")
+        if Campaign.objects.filter(user=self.request.user, name=name, is_deleted=False).exists():
+            raise ValidationError({"name": ["You already have a campaign with this name."]})
+        serializer.save(user=self.request.user)
+
+    def perform_update(self, serializer):
+        name = serializer.validated_data.get("name")
+        if name and Campaign.objects.filter(
+            user=self.request.user, name=name, is_deleted=False
+        ).exclude(id=serializer.instance.id).exists():
+            raise ValidationError({"name": ["You already have a campaign with this name."]})
+        serializer.save()
 
     @action(detail=True, methods=["get"], url_path="stats")
     def stats(self, request, pk=None):

@@ -7,6 +7,7 @@ class CampaignSerializer(serializers.ModelSerializer):
         model = Campaign
         fields = [
             "id",
+            "user",
             "name",
             "description",
             "total_companies_found",
@@ -18,3 +19,4 @@ class CampaignSerializer(serializers.ModelSerializer):
             "is_active",
             "is_deleted",
         ]
+        read_only_fields = ["user"]

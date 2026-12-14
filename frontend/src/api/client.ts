@@ -31,6 +31,20 @@ export async function loginUser(username: string, password: string) {
   return handleResponse<{ token: string; user: any }>(res);
 }
 
+export async function signupUser(username: string, email: string, password: string) {
+  const res = await fetch(`${API_BASE}/auth/signup/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, email, password }),
+  });
+  if (!res.ok) {
+    // Show the server's reason, e.g. "That username is already taken."
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || `Sign up failed (${res.status})`);
+  }
+  return res.json() as Promise<{ token: string; user: any }>;
+}
+
 export async function logoutUser() {
   const res = await fetch(`${API_BASE}/auth/logout/`, {
     method: 'POST',
@@ -50,7 +64,29 @@ export async function triggerPipeline(
     headers: getHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ keyword, ...options }),
   });
-  return handleResponse<{ message: string; keyword: string; campaign_id: number | null; campaign_name: string | null }>(res);
+  if (res.status === 409) {
+    // Already running or waiting: show the server's explanation
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || 'You already have a campaign running or waiting.');
+  }
+  return handleResponse<{
+    message: string;
+    keyword: string;
+    campaign_id: number | null;
+    campaign_name: string | null;
+    queued: boolean;
+    queue_position: number | null;
+    estimated_start_seconds: number;
+    estimated_run_seconds: number;
+  }>(res);
+}
+
+export async function cancelQueuedRun() {
+  const res = await fetch(`${API_BASE}/agent/queue/cancel/`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+  });
+  return handleResponse<{ status: string; message: string }>(res);
 }
 
 export async function getPipelineStatus() {
@@ -63,6 +99,14 @@ export async function getPipelineStatus() {
     started_at: string | null;
     finished_at: string | null;
     last_error: string | null;
+    // Queue: one run at a time across all users; others wait in line
+    pipeline_busy: boolean;
+    queued: boolean;
+    queue_position: number | null;
+    queue_length: number;
+    estimated_run_seconds: number;
+    estimated_start_seconds: number | null;
+    estimated_remaining_seconds: number | null;
   }>(res);
 }
 
