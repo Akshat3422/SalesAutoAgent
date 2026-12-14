@@ -3,6 +3,7 @@ from django.http import JsonResponse
 from .views import (
     agent_trigger_view,
     pipeline_status_view,
+    cancel_queued_run_view,
     approval_queue_view,
     grouped_company_outreach_view,
     approve_outreach_view,
@@ -25,6 +26,7 @@ urlpatterns = [
     path("test/", test_endpoint, name="agent-test"),
     path("trigger/", agent_trigger_view, name="agent-trigger"),
     path("status/", pipeline_status_view, name="pipeline-status"),
+    path("queue/cancel/", cancel_queued_run_view, name="cancel-queued-run"),
     path("approvals/", approval_queue_view, name="approval-queue"),
     path(
         "approvals/grouped-company/",

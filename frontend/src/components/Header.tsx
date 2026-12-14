@@ -3,7 +3,8 @@ import { Search, Zap, Sparkles, LogOut } from 'lucide-react';
 import { useCampaignStore } from '../store/campaignStore';
 import { useAuthStore } from '../store/authStore';
 import { logoutUser } from '../api/client';
-import { usePipelineStatus } from '../hooks/useApi';
+import { useQueryClient } from '@tanstack/react-query';
+import { usePipelineStatus, useCancelQueuedRun, formatDuration } from '../hooks/useApi';
 import CampaignModal from './CampaignModal';
 
 const SUGGESTIONS = [
@@ -18,7 +19,12 @@ export default function Header() {
   const { keyword, setKeyword, isRunning, setCampaignModalOpen, isCampaignModalOpen } = useCampaignStore();
   const [showSuggestions, setShowSuggestions] = useState(false);
   const { user, logout } = useAuthStore();
-  usePipelineStatus();
+  const queryClient = useQueryClient();
+  const { data: status } = usePipelineStatus();
+  const cancelQueued = useCancelQueuedRun();
+  const isQueued = !!status?.queued;
+  // Can't start another run while one of yours is running or waiting
+  const isBusy = isRunning || isQueued;
 
   const handleLogout = async () => {
     try {
@@ -26,19 +32,23 @@ export default function Header() {
     } catch (e) {
       // ignore
     }
+    // Forget this user's data, so the next person to sign in never sees it
+    queryClient.clear();
+    useCampaignStore.getState().setActiveCampaignId(null);
+    useCampaignStore.getState().setActiveCampaignName(null);
     logout();
   };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!keyword.trim() || isRunning) return;
+    if (!keyword.trim() || isBusy) return;
     // Open modal instead of directly triggering
     setCampaignModalOpen(true);
     setShowSuggestions(false);
   };
 
   const handleRunCampaignClick = () => {
-    if (!isRunning) {
+    if (!isBusy) {
       setCampaignModalOpen(true);
     }
   };
@@ -75,13 +85,13 @@ export default function Header() {
                 className="w-full h-11 pl-11 pr-4 rounded-xl border border-border bg-surface-alt text-sm
                            placeholder:text-text-muted focus:outline-none focus:border-primary-400
                            focus:ring-2 focus:ring-primary-100 transition-all"
-                disabled={isRunning}
+                disabled={isBusy}
               />
               <button
                 id="run-campaign-btn"
                 type="button"
                 onClick={handleRunCampaignClick}
-                disabled={isRunning}
+                disabled={isBusy}
                 className="absolute right-1.5 h-8 px-5 rounded-lg bg-gradient-to-r from-primary-600 to-primary-700
                            text-white text-sm font-semibold flex items-center gap-2
                            hover:from-primary-700 hover:to-primary-800 disabled:opacity-50
@@ -92,6 +102,8 @@ export default function Header() {
                     <div className="spinner !w-3.5 !h-3.5 !border-white/30 !border-t-white" />
                     Running
                   </>
+                ) : isQueued ? (
+                  <>Queued #{status?.queue_position}</>
                 ) : (
                   <>
                     <Sparkles className="w-3.5 h-3.5" />
@@ -102,7 +114,7 @@ export default function Header() {
             </div>
 
             {/* Suggestions Dropdown */}
-            {showSuggestions && !isRunning && (
+            {showSuggestions && !isBusy && (
               <div className="absolute top-full left-0 right-0 mt-2 bg-white rounded-xl border border-border
                               shadow-modal p-2 z-50 animate-fade-in">
                 <p className="text-[11px] font-semibold text-text-muted uppercase tracking-wider px-3 py-1.5">
@@ -131,9 +143,29 @@ export default function Header() {
           <div className="flex items-center gap-4">
             <div className="min-w-[140px] flex justify-end">
               {isRunning ? (
-                <div className="badge badge-running">
+                <div className="badge badge-running" title="Estimate based on recent runs">
                   <span className="pulse-dot running" />
-                  Pipeline Active
+                  Pipeline Active · {formatDuration(status?.estimated_remaining_seconds)} left
+                </div>
+              ) : isQueued ? (
+                <div className="flex items-center gap-2">
+                  <div className="badge badge-running" title="Another campaign is running; yours starts automatically">
+                    <span className="pulse-dot running" />
+                    #{status?.queue_position} in queue · starts in {formatDuration(status?.estimated_start_seconds)}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => cancelQueued.mutate()}
+                    disabled={cancelQueued.isPending}
+                    className="text-xs font-semibold text-text-muted hover:text-red-600 cursor-pointer disabled:opacity-50"
+                  >
+                    Leave queue
+                  </button>
+                </div>
+              ) : status?.pipeline_busy ? (
+                <div className="badge badge-completed" title="Another user's campaign is running; yours would wait in line">
+                  <span className="w-1.5 h-1.5 rounded-full bg-warning" />
+                  Ready · {status.queue_length + 1} ahead
                 </div>
               ) : (
                 <div className="badge badge-completed">

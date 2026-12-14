@@ -1,4 +1,3 @@
-import asyncio
 import json
 import threading
 import requests
@@ -8,166 +7,94 @@ from django.conf import settings
 from rest_framework.decorators import api_view
 from django.utils import timezone
 from asgiref.sync import sync_to_async
-from .graph import execute_pipeline
 from sales.outreach.models import Outreach
 from sales.contacts.models import Contact
 from sales.campaigns.models import Campaign
 from .email_sender import send_approved_outreach, send_email_payload
 from .company_mail_agent import send_grouped_company_outreach
-
-# Tracking generic pipeline status
-_PIPELINE_STATUS = {
-    "is_running": False,
-    "current_keyword": None,
-    "campaign_id": None,
-    "campaign_name": None,
-    "started_at": None,
-    "finished_at": None,
-    "last_error": None,
-}
-
-
-_background_tasks = set()
-
+from . import run_queue
 
 @api_view(["POST"])
 def agent_trigger_view(request):
-    if request.method == "OPTIONS":
-        return JsonResponse({"status": "ok"})
+    """
+    Start a pipeline run, or join the queue if another run is in progress.
+    Each user can have one run in progress or waiting at a time.
+    """
+    try:
+        data = json.loads(request.body)
+        keyword = data.get("keyword", "EdTech India AI")
+        campaign_name = data.get("campaign_name", None)
+        campaign_id = data.get("campaign_id", None)
+    except Exception:
+        keyword = "EdTech India AI"
+        campaign_name = None
+        campaign_id = None
 
-    if request.method == "POST":
-        if _PIPELINE_STATUS["is_running"]:
-            return JsonResponse(
-                {
-                    "error": "Pipeline already running",
-                    "current_keyword": _PIPELINE_STATUS["current_keyword"],
-                },
-                status=409,
-            )
+    # Resolve campaign: one of this user's, or a new one owned by them.
+    # Every run has a campaign, so its results always belong to a user.
+    campaign = None
+    if campaign_id:
+        campaign = Campaign.objects.filter(
+            id=campaign_id, user=request.user, is_deleted=False
+        ).first()
+        if campaign is None:
+            return JsonResponse({"error": "Campaign not found"}, status=404)
 
-        try:
-            data = json.loads(request.body)
-            keyword = data.get("keyword", "EdTech India AI")
-            campaign_name = data.get("campaign_name", None)
-            campaign_id = data.get("campaign_id", None)
-        except Exception:
-            keyword = "EdTech India AI"
-            campaign_name = None
-            campaign_id = None
-
-        # Resolve campaign: use existing or create new
-        campaign = None
-        if campaign_id:
-            try:
-                campaign = Campaign.objects.get(id=campaign_id, is_deleted=False)
-            except Campaign.DoesNotExist:
-                campaign = None
-
-        if campaign is None and campaign_name:
-            campaign, _ = Campaign.objects.get_or_create(
-                name=campaign_name,
-                is_deleted=False,
-                defaults={
-                    "description": f"Auto-created for keyword: {keyword}",
-                    "is_active": True,
-                },
-            )
-
-        resolved_campaign_id = campaign.id if campaign else None
-        resolved_campaign_name = campaign.name if campaign else None
-
-        _PIPELINE_STATUS["is_running"] = True
-        _PIPELINE_STATUS["current_keyword"] = keyword
-        _PIPELINE_STATUS["campaign_id"] = resolved_campaign_id
-        _PIPELINE_STATUS["campaign_name"] = resolved_campaign_name
-        _PIPELINE_STATUS["started_at"] = timezone.now().isoformat()
-        _PIPELINE_STATUS["finished_at"] = None
-        _PIPELINE_STATUS["last_error"] = None
-
-        def run_pipeline_background(kw, cid):
-            from django.db import connections
-
-            connections.close_all()
-
-            loop = None
-            try:
-                loop = asyncio.new_event_loop()
-                asyncio.set_event_loop(loop)
-                loop.run_until_complete(execute_pipeline(kw, campaign_id=cid))
-            except Exception as exc:
-                _PIPELINE_STATUS["last_error"] = str(exc)
-            finally:
-                # Update campaign aggregate stats when pipeline finishes
-                if cid:
-                    try:
-                        from sales.companies.models import Company
-                        from sales.contacts.models import Contact
-                        from sales.outreach.models import Outreach as OutreachModel
-                        cpn = Campaign.objects.get(id=cid)
-                        company_ids = list(
-                            Company.objects.filter(campaign_id=cid).values_list("id", flat=True)
-                        )
-                        cpn.total_companies_found = len(company_ids)
-                        cpn.total_companies = len(company_ids)
-                        cpn.email_extracted = Contact.objects.filter(
-                            company_id__in=company_ids
-                        ).count()
-                        cpn.total_email_send = OutreachModel.objects.filter(
-                            company_id__in=company_ids, status="sent"
-                        ).count()
-                        cpn.is_active = False
-                        cpn.save(update_fields=[
-                            "total_companies_found",
-                            "total_companies",
-                            "email_extracted",
-                            "total_email_send",
-                            "is_active",
-                            "updated_at",
-                        ])
-                    except Exception:
-                        pass
-
-                _PIPELINE_STATUS["is_running"] = False
-                _PIPELINE_STATUS["current_keyword"] = None
-                _PIPELINE_STATUS["campaign_id"] = None
-                _PIPELINE_STATUS["campaign_name"] = None
-                _PIPELINE_STATUS["finished_at"] = timezone.now().isoformat()
-                try:
-                    connections.close_all()
-                except Exception:
-                    pass
-                if loop and not loop.is_closed():
-                    loop.close()
-
-        thread = threading.Thread(
-            target=run_pipeline_background,
-            args=(keyword, resolved_campaign_id),
-            daemon=True,
-        )
-        thread.start()
-
-        return JsonResponse(
-            {
-                "message": "Agent pipeline triggered successfully.",
-                "keyword": keyword,
-                "campaign_id": resolved_campaign_id,
-                "campaign_name": resolved_campaign_name,
+    if campaign is None:
+        campaign, _ = Campaign.objects.get_or_create(
+            user=request.user,
+            name=campaign_name or keyword,
+            is_deleted=False,
+            defaults={
+                "description": f"Auto-created for keyword: {keyword}",
+                "is_active": True,
             },
-            status=202,
         )
 
-    # @api_view already blocks other methods; kept for safety
-    return JsonResponse({"error": "Only POST allowed"}, status=405)
+    try:
+        run_queue.submit(request.user.id, keyword, campaign.id, campaign.name)
+    except run_queue.AlreadyQueued:
+        return JsonResponse(
+            {"error": "You already have a campaign running or waiting in the queue."},
+            status=409,
+        )
+
+    status = run_queue.status_for(request.user.id)
+    queued = status["queued"] and status["queue_position"] is not None and status["pipeline_busy"]
+    return JsonResponse(
+        {
+            "message": (
+                f"Queued at position {status['queue_position']}."
+                if queued
+                else "Agent pipeline triggered successfully."
+            ),
+            "keyword": keyword,
+            "campaign_id": campaign.id,
+            "campaign_name": campaign.name,
+            "queued": queued,
+            "queue_position": status["queue_position"] if queued else None,
+            "estimated_start_seconds": status["estimated_start_seconds"] if queued else 0,
+            "estimated_run_seconds": status["estimated_run_seconds"],
+        },
+        status=202,
+    )
 
 
 @api_view(["GET"])
 def pipeline_status_view(request):
     """
-    Returns the general status of the running pipeline.
+    This user's run: running, waiting (with position and estimated start), or last result.
+    Other users' runs show only as pipeline_busy and in queue_length.
     """
-    if request.method == "GET":
-        return JsonResponse(_PIPELINE_STATUS)
-    return JsonResponse({"error": "Only GET allowed"}, status=405)
+    return JsonResponse(run_queue.status_for(request.user.id))
+
+
+@api_view(["POST"])
+def cancel_queued_run_view(request):
+    """Leave the queue. A run that has already started can't be cancelled."""
+    if run_queue.cancel(request.user.id):
+        return JsonResponse({"status": "success", "message": "Removed from the queue."})
+    return JsonResponse({"error": "You have no campaign waiting in the queue."}, status=404)
 
 
 @api_view(["GET"])
@@ -177,7 +104,9 @@ def approval_queue_view(request):
     """
     if request.method == "GET":
         campaign_id = request.GET.get("campaign_id")
-        drafts = Outreach.objects.filter(status="drafted", email_type="personalized").select_related(
+        drafts = Outreach.objects.filter(
+            status="drafted", email_type="personalized", campaign__user=request.user
+        ).select_related(
             "contact", "company"
         )
         if campaign_id:
@@ -211,7 +140,9 @@ def bulk_queue_view(request):
     """
     if request.method == "GET":
         campaign_id = request.GET.get("campaign_id")
-        qs = Outreach.objects.filter(status="drafted", email_type="bulk").select_related(
+        qs = Outreach.objects.filter(
+            status="drafted", email_type="bulk", campaign__user=request.user
+        ).select_related(
             "contact", "company"
         )
         if campaign_id:
@@ -250,7 +181,9 @@ def grouped_company_outreach_view(request):
         return JsonResponse({"error": "Only GET allowed"}, status=405)
 
     campaign_id = request.GET.get("campaign_id")
-    qs = Outreach.objects.filter(status="approved").select_related("company", "contact")
+    qs = Outreach.objects.filter(
+        status="approved", campaign__user=request.user
+    ).select_related("company", "contact")
     if campaign_id:
         qs = qs.filter(campaign_id=campaign_id)
         
@@ -309,7 +242,9 @@ def approve_outreach_view(request, outreach_id):
     """
     if request.method == "POST":
         try:
-            outreach = Outreach.objects.get(id=outreach_id, status="drafted")
+            outreach = Outreach.objects.get(
+                id=outreach_id, status="drafted", campaign__user=request.user
+            )
         except Outreach.DoesNotExist:
             return JsonResponse(
                 {"error": "Outreach draft not found or already processed"}, status=404
@@ -380,7 +315,9 @@ def edit_outreach_view(request, outreach_id):
         return JsonResponse({"error": "Only PATCH or POST allowed"}, status=405)
 
     try:
-        outreach = Outreach.objects.get(id=outreach_id, status="drafted")
+        outreach = Outreach.objects.get(
+            id=outreach_id, status="drafted", campaign__user=request.user
+        )
     except Outreach.DoesNotExist:
         return JsonResponse({"error": "Outreach draft not found"}, status=404)
 
@@ -406,7 +343,9 @@ def skip_outreach_view(request, outreach_id):
     """
     if request.method == "POST":
         try:
-            outreach = Outreach.objects.get(id=outreach_id, status="drafted")
+            outreach = Outreach.objects.get(
+                id=outreach_id, status="drafted", campaign__user=request.user
+            )
         except Outreach.DoesNotExist:
             return JsonResponse(
                 {"error": "Outreach draft not found or already processed"}, status=404
@@ -429,7 +368,9 @@ def send_approved_outreach_view(request):
     if request.method != "POST":
         return JsonResponse({"error": "Only POST allowed"}, status=405)
 
-    approvals = Outreach.objects.filter(status="approved").select_related(
+    approvals = Outreach.objects.filter(
+        status="approved", campaign__user=request.user
+    ).select_related(
         "contact", "company"
     )
     sent = 0
@@ -476,7 +417,7 @@ def send_grouped_company_outreach_view(request):
     if request.method != "POST":
         return JsonResponse({"error": "Only POST allowed"}, status=405)
 
-    result = send_grouped_company_outreach()
+    result = send_grouped_company_outreach(request.user)
     status_code = 200 if result.get("status") == "success" else 500
     return JsonResponse(result, status=status_code)
 
@@ -509,7 +450,8 @@ def send_bulk_outreach_view(request):
         return JsonResponse({"error": "campaign_id is required"}, status=400)
 
     drafted_emails = Outreach.objects.filter(
-        status="drafted", email_type="bulk", campaign_id=campaign_id
+        status="drafted", email_type="bulk", campaign_id=campaign_id,
+        campaign__user=request.user,
     ).select_related("contact", "company")
 
     if not drafted_emails.exists():

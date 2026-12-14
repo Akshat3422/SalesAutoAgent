@@ -186,10 +186,23 @@ export function useTriggerPipeline() {
     mutationFn: ({ keyword, campaign_name, campaign_id }: { keyword: string; campaign_name?: string; campaign_id?: number }) =>
       api.triggerPipeline(keyword, { campaign_name, campaign_id }),
     onSuccess: (data, vars) => {
-      resetWorkflow();
-      setIsRunning(true);
-      setStepStatus('research', 'running');
-      addLog({ step: 'research', message: `Campaign started for "${vars.keyword}"`, type: 'success' });
+      if (data.queued) {
+        // Another campaign is running; this one starts automatically when its turn comes
+        addLog({
+          step: 'research',
+          message: `"${vars.keyword}" is #${data.queue_position} in the queue, starts in ${formatDuration(data.estimated_start_seconds)}`,
+          type: 'info',
+        });
+      } else {
+        resetWorkflow();
+        setIsRunning(true);
+        setStepStatus('research', 'running');
+        addLog({
+          step: 'research',
+          message: `Campaign started for "${vars.keyword}", takes ${formatDuration(data.estimated_run_seconds)}`,
+          type: 'success',
+        });
+      }
       if (data.campaign_id) {
         setActiveCampaignId(data.campaign_id);
         setActiveCampaignName(data.campaign_name);
@@ -202,6 +215,28 @@ export function useTriggerPipeline() {
       addLog({ step: 'research', message: `Failed to start: ${error.message}`, type: 'error' });
     },
   });
+}
+
+export function useCancelQueuedRun() {
+  const queryClient = useQueryClient();
+  const { addLog } = useCampaignStore();
+
+  return useMutation({
+    mutationFn: api.cancelQueuedRun,
+    onSuccess: () => {
+      addLog({ step: 'research', message: 'Removed from the queue', type: 'info' });
+      queryClient.invalidateQueries({ queryKey: ['pipelineStatus'] });
+    },
+  });
+}
+
+/** Rough, friendly duration: "about 1 min", "about 15 min", "about 1 h 20 min". */
+export function formatDuration(seconds: number | null | undefined): string {
+  const minutes = Math.max(1, Math.round((seconds ?? 0) / 60));
+  if (minutes < 60) return `about ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `about ${hours} h ${rest} min` : `about ${hours} h`;
 }
 
 export function useCreateCampaign() {

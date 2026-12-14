@@ -54,9 +54,10 @@ def _combine_company_drafts(
     }
 
 
-def send_grouped_company_outreach() -> Dict[str, Any]:
+def send_grouped_company_outreach(user) -> Dict[str, Any]:
+    """Send the given user's approved outreach, one combined email per company."""
     approved_rows = list(
-        Outreach.objects.filter(status="approved")
+        Outreach.objects.filter(status="approved", campaign__user=user)
         .select_related("company", "contact")
         .order_by("company_id", "created_at")
     )
@@ -100,6 +101,8 @@ def send_grouped_company_outreach() -> Dict[str, Any]:
                 company=company,
                 contact=contact,
                 defaults={
+                    # Keep new rows in the same campaign, so they stay the user's
+                    "campaign": company_outreach[0].campaign,
                     "status": "approved",
                     "edited_subject": combined["subject"],
                     "edited_body": combined["body"],

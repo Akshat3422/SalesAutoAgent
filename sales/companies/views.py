@@ -6,12 +6,15 @@ from .serializers import CompanySerializer
 from sales.outreach.models import Outreach
 
 
-class CompanyViewSet(viewsets.ModelViewSet):
+class CompanyViewSet(viewsets.ReadOnlyModelViewSet):
+    # Read-only: companies are created by the pipeline, not through the API
     queryset = Company.objects.all()
     serializer_class = CompanySerializer
 
     def get_queryset(self):
-        queryset = Company.objects.all().prefetch_related("contacts")
+        queryset = Company.objects.filter(
+            campaign__user=self.request.user
+        ).prefetch_related("contacts")
         campaign_id = self.request.query_params.get("campaign")
         if campaign_id:
             queryset = queryset.filter(campaign_id=campaign_id)
@@ -23,12 +26,14 @@ def dashboard_stats_view(request):
     """
     Returns aggregate stats for the React/HTML dashboard.
     """
-    total_companies = Company.objects.count()
-    crawled_companies = Company.objects.filter(crawl_status="done").count()
-    drafted = Outreach.objects.filter(status="drafted").count()
-    approved = Outreach.objects.filter(status="approved").count()
-    sent = Outreach.objects.filter(status="sent").count()
-    replies = Outreach.objects.filter(replied=True).count()
+    companies = Company.objects.filter(campaign__user=request.user)
+    outreach = Outreach.objects.filter(campaign__user=request.user)
+    total_companies = companies.count()
+    crawled_companies = companies.filter(crawl_status="done").count()
+    drafted = outreach.filter(status="drafted").count()
+    approved = outreach.filter(status="approved").count()
+    sent = outreach.filter(status="sent").count()
+    replies = outreach.filter(replied=True).count()
 
     return Response(
         {
